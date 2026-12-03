@@ -67,8 +67,16 @@ function progress(it){const a=airedEps(it);return{w:a.filter(x=>isW(x.e)).length
 /* Next episode = the first aired, unwatched one after the last episode you watched.
    Skipped older episodes (e.g. early seasons of Alone) don't count against being caught up. */
 function rewatched(e,from){return!!((e.w&&e.w>=from)||(e.rw||[]).some(r=>r.d&&r.d>=from))}
-function nextRewatch(it){const f=it.rewatch&&it.rewatch.from;if(!f)return null;return airedEps(it).find(x=>!rewatched(x.e,f))||null}
-function rewatchProgress(it){const f=it.rewatch&&it.rewatch.from;const a=airedEps(it);return{w:f?a.filter(x=>rewatched(x.e,f)).length:0,total:a.length}}
+/* A rewatch run: {from: start date, s/e: episode it starts at (optional), askedAt: last "still rewatching?" answer}.
+   Episodes before the start episode aren't part of the run. */
+function rwEps(it){const a=airedEps(it),r=it.rewatch;if(!r||r.s==null)return a;const i=a.findIndex(x=>x.s===r.s&&x.e.n===r.e);return i>0?a.slice(i):a}
+function nextRewatch(it){const f=it.rewatch&&it.rewatch.from;if(!f)return null;return rwEps(it).find(x=>!rewatched(x.e,f))||null}
+function rewatchProgress(it){const f=it.rewatch&&it.rewatch.from;const a=rwEps(it);return{w:f?a.filter(x=>rewatched(x.e,f)).length:0,total:a.length}}
+/* Latest activity in the run: its start, the last "yes, still rewatching", or the last episode logged since it began. */
+function rwLastActive(it){const r=it.rewatch;if(!r)return"";let m=r.from||"";if(r.askedAt&&r.askedAt>m)m=r.askedAt;rwEps(it).forEach(x=>{const e=x.e;if(e.w&&e.w>=r.from&&e.w>m)m=e.w;(e.rw||[]).forEach(z=>{if(z&&z.d&&z.d>=r.from&&z.d>m)m=z.d})});return m}
+const RW_STALE_DAYS=75;
+function rwStale(it){const d=rwLastActive(it);return!!d&&(Date.parse(today())-Date.parse(d))/864e5>=RW_STALE_DAYS}
+function stillAsk(id,it){return'<div class="choice still"><span>Still rewatching <b>'+esc(it.title)+'</b>?</span><button class="btn primary" type="button" data-a="rwStillYes" data-id="'+esc(id)+'">Yes</button><button class="btn ghost" type="button" data-a="rwStillEnd" data-id="'+esc(id)+'">End rewatch</button></div>'}
 function nextUp(it){if(it.rewatch&&it.rewatch.from)return nextRewatch(it);const a=airedEps(it);let last=-1;a.forEach((x,i)=>{if(isW(x.e))last=i});for(let i=last+1;i<a.length;i++)if(!isW(a[i].e))return a[i];return null}
 function nextAiring(it){const f=allEps(it).filter(x=>!aired(x.e)&&x.e.a).sort((a,b)=>a.e.a.localeCompare(b.e.a));return f[0]||null}
 function ended(it){return it.status==="Ended"||it.status==="Canceled"}
@@ -307,7 +315,7 @@ function watchEpisode(id,s,e,date,conf){
   let kind;
   if(!isW(ep)){ep.w=date;ep.c=conf||"confirmed";kind="first"}
   else{ep.rw=(ep.rw||[]).concat({d:date,c:conf||"confirmed"});kind="re"}
-  if(it.rewatch&&!nextRewatch(it)){delete it.rewatch;it.rewatchesDone=(it.rewatchesDone||0)+1;setTimeout(()=>toast("Rewatch finished"),0)}
+  if(it.rewatch&&!nextRewatch(it)){delete it.rewatch;delete it.rewatchResume;it.rewatchesDone=(it.rewatchesDone||0)+1;setTimeout(()=>toast("Rewatch finished"),0)}
   autoShelf(it,true);save(id,it);return kind;
 }
 function undoEpisode(id,s,e,kind,date){
@@ -469,7 +477,8 @@ function showsBody(){
     const upNext=items.filter(([,it])=>nextUp(it));
     const caught=items.filter(([,it])=>!nextUp(it)).sort((a,b)=>{const x=nextAiring(a[1]),y=nextAiring(b[1]);return(x?x.e.a:"9999").localeCompare(y?y.e.a:"9999")});
     const sec=(t,list,empty)=>'<section class="watch-sec"><h2 class="sec-head">'+t+' <span>'+list.length+'</span></h2>'+(list.length?'<div class="rows">'+list.map(row).join("")+'</div>':'<p class="hint">'+empty+'</p>')+'</section>';
-    return sec("Up next",upNext,"You're caught up on everything you're watching.")+(caught.length?sec("Caught up",caught,""):"");
+    const stale=upNext.filter(([,it])=>it.rewatch&&rwStale(it));
+    return stale.map(([id,it])=>stillAsk(id,it)).join("")+sec("Up next",upNext,"You're caught up on everything you're watching.")+(caught.length?sec("Caught up",caught,""):"");
   }
   return'<p class="result-count">'+items.length+' show'+(items.length===1?"":"s")+'</p><div class="grid">'+items.map(([id,it])=>{const p=progress(it);const note=tileNote("show",it);
     return'<button class="tile" type="button" data-a="open" data-id="'+id+'">'+cover(it)+'<span class="t">'+esc(it.title)+'</span><span class="m">'+(scoreOf(it)?scorePill(it)+" ":"")+(note?esc(note):p.w+'/'+p.total+' eps')+'</span></button>'}).join("")+'</div>';
@@ -699,6 +708,11 @@ function wEditHtml(it,w){
 }
 function nextO(){let max=0;for(const[,x]of S.items)if(x.kind==="movie")watchesOf(x).forEach(y=>{if(!y.d&&(y.o||0)>max)max=y.o});return max+1}
 function editWatch(fn){const id=S.openId;const it=clone(id);it.watches=watchesOf(it);const w=it.watches[S.wEdit];if(!w)return;fn(w,it);save(id,it)}
+/* Start-a-rewatch picker: choose the first episode; defaults to where an ended rewatch left off. */
+function rwStartPicker(it){const a=airedEps(it),rs=it.rewatchResume;let cur=rs?a.findIndex(x=>x.s===rs.s&&x.e.n===rs.e):0;if(cur<0)cur=0;
+  return'<div class="choice rw-start"><label class="rw-from"><span>Start from</span><select id="rw-start" class="em-date">'+a.map((x,i)=>'<option value="'+i+'"'+(i===cur?" selected":"")+'>'+code(x.s,x.e.n)+' · '+esc(x.e.t||"Episode "+x.e.n)+'</option>').join("")+'</select></label>'+
+    (rs&&cur>0?'<span class="rw-note">Picks up where your last rewatch stopped.</span>':"")+
+    '<button class="btn primary" type="button" data-a="rwStartGo">Start rewatch</button><button class="btn ghost" type="button" data-a="startRewatch">Cancel</button></div>'}
 function showDetail(id,it,enter){
   const p=progress(it),n=nextUp(it),na=nextAiring(it);
   const seasons=(it.seasons||[]).slice().sort((a,b)=>snum(a.n)-snum(b.n));
@@ -709,7 +723,8 @@ function showDetail(id,it,enter){
   b='<div class="dt"><div class="dt-side">'+b+'</div><div class="dt-main">';
   b+='<div class="progress"><div class="top"><span><b>'+p.w+'</b> of '+p.total+' aired episodes</span><span class="mono">'+(p.total?Math.round(p.w/p.total*100):0)+'%</span></div><div class="bar"><span style="width:'+(p.total?p.w/p.total*100:0)+'%"></span></div></div>';
   if(it.rewatch){const rp=rewatchProgress(it);
-    b+='<div class="card rewatch-card"><div class="rc-top"><span class="rw">Rewatching</span><span class="mono">'+rp.w+' of '+rp.total+' · since '+esc(fmtDate(it.rewatch.from))+'</span><button class="link" type="button" data-a="stopRewatch">Stop rewatch</button></div><div class="bar"><span style="width:'+(rp.total?rp.w/rp.total*100:0)+'%"></span></div></div>'}
+    b+='<div class="card rewatch-card"><div class="rc-top"><span class="rw">Rewatching</span><span class="mono">'+rp.w+' of '+rp.total+' · since '+esc(fmtDate(it.rewatch.from))+'</span><button class="link" type="button" data-a="stopRewatch">End rewatch</button></div><div class="bar"><span style="width:'+(rp.total?rp.w/rp.total*100:0)+'%"></span></div></div>';
+    if(rwStale(it))b+=stillAsk(id,it)}
   if(n)b+='<div class="card nextup"><div><p class="label" style="margin-bottom:4px">'+(it.rewatch?"Next to rewatch":"Next up")+'</p><div class="code">'+code(n.s,n.e.n)+'</div><div class="ep">'+esc(n.e.t||"Episode "+n.e.n)+'</div></div><button class="btn primary" type="button" data-a="watchNext" data-id="'+esc(id)+'">Watched</button></div>';
   else if(p.total)b+='<div class="card nextup"><div><p class="label" style="margin-bottom:4px">All caught up</p><div class="ep">'+(na?"Next episode airs "+esc(fmtDate(na.e.a)):ended(it)?"You've seen every episode.":"No new episodes announced yet.")+'</div></div></div>';
   if(seasons.length)b+='<div class="seasons" data-scroll="seasons">'+seasons.map(s=>{const ae=s.eps.filter(aired);const w=ae.filter(isW).length;return'<button class="spill'+(ae.length&&w===ae.length?" done":"")+'" type="button" data-a="season" data-v="'+s.n+'" aria-pressed="'+(s.n===S.season)+'"><b>'+sname(s.n)+'</b><span>'+w+'/'+ae.length+(ae.length<s.eps.length?" +"+(s.eps.length-ae.length):"")+'</span></button>'}).join("")+'</div>';
@@ -723,7 +738,8 @@ function showDetail(id,it,enter){
         '<button type="button" class="et" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" '+(fut?"disabled":"")+'><span class="code">E'+pad(e.n)+(e.a&&!fut?" · "+esc(fmtDate(e.a)):"")+'</span><span class="name">'+(e.fv?'<span class="ep-fv" aria-label="Favorite">'+ICON.heart+'</span>':e.lk?'<span class="ep-lk" aria-label="Liked">'+ICON.star+'</span>':"")+esc(e.t||"Episode "+e.n)+'</span>'+((e.rw&&e.rw.length)?'<span class="epx">'+rwLine(e.rw)+'</span>':"")+'</button>'+
         (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+(e.w?esc(fmtDate(e.w)):"Seen")+((e.rw&&e.rw.length)?" +"+e.rw.length:"")+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(cs.n,e):"")}).join("")+'</ul>';
   }else b+='<div class="card"><p style="margin:0;color:var(--muted)">No episodes listed yet.</p></div>';
-  b+='<div class="tools">'+(!it.rewatch&&p.w>0?'<button class="btn ghost" type="button" data-a="startRewatch">Start a rewatch</button>':"")+'<button class="btn ghost" type="button" data-a="refreshShow" '+(S.refreshing?"disabled":"")+'>'+(S.refreshing?'<span class="spin"></span>Checking…':"Check for new episodes")+'</button><button class="btn ghost" type="button" data-a="openPicker">Change cover</button></div>';
+  if(S.rwStartAsk&&!it.rewatch)b+=rwStartPicker(it);
+  b+='<div class="tools">'+(!it.rewatch&&p.w>0?'<button class="btn ghost" type="button" data-a="startRewatch" aria-expanded="'+!!S.rwStartAsk+'">Start a rewatch</button>':"")+'<button class="btn ghost" type="button" data-a="refreshShow" '+(S.refreshing?"disabled":"")+'>'+(S.refreshing?'<span class="spin"></span>Checking…':"Check for new episodes")+'</button><button class="btn ghost" type="button" data-a="openPicker">Change cover</button></div>';
   b+=dangerZone(it)+'</div></div>';
   return sheetShell(b,{enter,wash:washFor(it),label:it.title,wide:true});
 }
@@ -1040,6 +1056,10 @@ function mergeDocs(existing,incoming){
   }
   return m;
 }
+/* End a rewatch run: it leaves Up next; logged episodes stay, and the next episode is kept as the resume point. */
+function endRewatch(id){const it=clone(id);const was=it.rewatch,wasRs=it.rewatchResume;if(!was)return;const n=nextRewatch(it);
+  delete it.rewatch;if(n)it.rewatchResume={s:n.s,e:n.e.n};settleShowShelf(it);autoShelf(it,true);save(id,it);
+  toast("Rewatch ended. Episodes you rewatched stay logged.",{label:"Undo",fn:()=>{const c=clone(id);c.rewatch=was;if(wasRs)c.rewatchResume=wasRs;else delete c.rewatchResume;c.shelf="watching";save(id,c)}})}
 function settleShowShelf(doc){
   if(doc.rewatch){doc.shelf="watching";return}
   const p=progress(doc);
@@ -1274,7 +1294,7 @@ async function relinkTo(oldId,kind,tmdbId){
 }
 
 /* ---------- actions ---------- */
-function openItem(id){S.wEdit=null;S.logTh=false;S.epMenu=null;S.rwSeasonAsk=null;S.openId=id;S.season=null;S.confirm=null;S.markAsk=null;S.logNoDate=false;S.logConf="confirmed";render();
+function openItem(id){S.rwStartAsk=false;S.wEdit=null;S.logTh=false;S.epMenu=null;S.rwSeasonAsk=null;S.openId=id;S.season=null;S.confirm=null;S.markAsk=null;S.logNoDate=false;S.logConf="confirmed";render();
   loadProviders(id);
   const it=S.items.get(id);if(it&&it.kind==="show"&&!ended(it)&&(!it.refreshedAt||Date.now()-it.refreshedAt>2*864e5))refreshShow(id,true)}
 const A={
@@ -1327,9 +1347,12 @@ const A={
     const entry=d.v==="today"?{d:today(),c:"confirmed"}:{d:"",c:"guess"};
     se.eps.filter(aired).forEach(e=>{if(isW(e))e.rw=(e.rw||[]).concat(Object.assign({},entry));else{e.w=entry.d;e.c=entry.c}});
     save(id,it);toast(sname(se.n)+" logged as rewatched")},
-  startRewatch:()=>{const id=S.openId;const it=clone(id);it.rewatch={from:today()};it.shelf="watching";S.season=null;save(id,it);toast("Rewatch started. It's in Up next.")},
-  stopRewatch:()=>{const id=S.openId;const it=clone(id);const was=it.rewatch;delete it.rewatch;settleShowShelf(it);autoShelf(it,true);save(id,it);
-    toast("Rewatch stopped. Episodes you rewatched stay logged.",{label:"Undo",fn:()=>{const c=clone(id);c.rewatch=was;c.shelf="watching";save(id,c)}})},
+  startRewatch:()=>{S.rwStartAsk=!S.rwStartAsk;render()},
+  rwStartGo:()=>{const id=S.openId;const it=clone(id);const a=airedEps(it);const x=a[+((document.getElementById("rw-start")||{}).value||0)]||a[0];if(!x)return;
+    it.rewatch={from:today(),s:x.s,e:x.e.n};delete it.rewatchResume;it.shelf="watching";S.rwStartAsk=false;S.season=x.s;save(id,it);toast("Rewatch started at "+code(x.s,x.e.n)+". It's in Up next.")},
+  stopRewatch:()=>endRewatch(S.openId),
+  rwStillYes:d=>{const it=clone(d.id);if(!it.rewatch)return;it.rewatch.askedAt=today();save(d.id,it);toast("Got it. Keeping it in Up next.")},
+  rwStillEnd:d=>endRewatch(d.id),
   movieQuick:d=>{const id=S.openId;const before=clone(id);const it=clone(id);it.watches=watchesOf(it);
     if(d.v==="unknown"){let max=0;for(const[,x]of S.items)if(x.kind==="movie")watchesOf(x).forEach(w=>{if(!w.d&&(w.o||0)>max)max=w.o});it.watches.push({d:"",c:"confirmed",o:max+1})}
     else it.watches.push(Object.assign({d:today(),c:"confirmed"},d.v==="again"?{r:true}:{}));

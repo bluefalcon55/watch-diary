@@ -609,3 +609,12 @@ a.st-t{color:var(--accent);border-color:#CBD3FB}
 @media (min-width:1024px) and (max-width:1180px){
   .dt{grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:32px}
 }
+
+/* rewatch: start picker, "still rewatching?" prompt */
+.rw-start{background:var(--accent-soft);border-color:#CBD3FB}
+.rw-from{display:flex;align-items:center;gap:8px;flex:1 1 100%;min-width:0}
+.rw-from span{white-space:nowrap;font-weight:600;color:var(--ink)}
+.rw-from select{flex:1;min-width:0}
+.rw-note{flex:1 1 100%;font-size:12px}
+.choice.still{background:var(--accent-soft);border-color:#CBD3FB}
+.choice.still>span{flex:1 1 100%}
