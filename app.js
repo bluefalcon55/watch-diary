@@ -203,7 +203,9 @@ const pending=new Map(),inflight=new Set();
 function cacheKey(){return S.user?"wd-cache-"+S.user.id:""}
 function writeCache(){if(!S.user)return;try{localStorage.setItem(cacheKey(),JSON.stringify([...S.items]))}catch(e){}}
 let cacheTimer=null;function scheduleCache(){clearTimeout(cacheTimer);cacheTimer=setTimeout(writeCache,400)}
-function readCache(){try{const a=JSON.parse(localStorage.getItem(cacheKey())||"null");if(Array.isArray(a)){S.items=new Map(a);S.loaded=true}}catch(e){}}
+/* Drop empty season/episode slots so one malformed show can't crash every view. */
+function cleanItem(d){if(d&&d.kind==="show"){d.seasons=(Array.isArray(d.seasons)?d.seasons:[]).filter(s=>s&&typeof s==="object");d.seasons.forEach(s=>{s.eps=(Array.isArray(s.eps)?s.eps:[]).filter(e=>e&&typeof e==="object")})}return d}
+function readCache(){try{const a=JSON.parse(localStorage.getItem(cacheKey())||"null");if(Array.isArray(a)){S.items=new Map(a.map(([k,v])=>[k,cleanItem(v)]));S.loaded=true}}catch(e){}}
 async function loadAll(){
   try{
     const rows=[];let from=0;
@@ -211,7 +213,7 @@ async function loadAll(){
       const{data,error}=await sb.from("items").select("id,data").range(from,from+999);
       if(error)throw error;rows.push(...data);if(data.length<1000)break;from+=1000;
     }
-    const m=new Map();rows.forEach(r=>m.set(r.id,pending.has(r.id)?pending.get(r.id):r.data));
+    const m=new Map();rows.forEach(r=>m.set(r.id,cleanItem(pending.has(r.id)?pending.get(r.id):r.data)));
     for(const[id,v]of pending)if(!m.has(id))m.set(id,v);
     S.items=m;S.loaded=true;S.offline=false;writeCache();render();
     migrateConfidence();
@@ -258,7 +260,7 @@ async function initAuth(){
 }
 function setUser(u){
   S.user=u;S.scr=null;S.authReady=true;S.items=new Map();S.loaded=false;
-  if(u){readCache();render();loadAll()}else render();
+  if(u){readCache();try{render()}catch(e){console.error(e)}loadAll()}else render();
 }
 async function doAuth(){
   const email=((document.getElementById("au-email")||{}).value||"").trim();
