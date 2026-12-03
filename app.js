@@ -63,13 +63,15 @@ function snum(n){return n===0?9999:n}
 function sname(n){return n===0?"Specials":"Season "+n}
 function allEps(it){const out=[];(it.seasons||[]).slice().sort((a,b)=>snum(a.n)-snum(b.n)).forEach(s=>(s.eps||[]).slice().sort((a,b)=>a.n-b.n).forEach(e=>out.push({s:s.n,e})));return out}
 function airedEps(it){return allEps(it).filter(x=>aired(x.e))}
+/* Regular episodes only: specials (season 0) never set your place in a show and never come up next. */
+function regEps(it){return airedEps(it).filter(x=>x.s!==0)}
 function progress(it){const a=airedEps(it);return{w:a.filter(x=>isW(x.e)).length,total:a.length}}
 /* Next episode = the first aired, unwatched one after the last episode you watched.
    Skipped older episodes (e.g. early seasons of Alone) don't count against being caught up. */
 function rewatched(e,from){return!!((e.w&&e.w>=from)||(e.rw||[]).some(r=>r.d&&r.d>=from))}
 /* A rewatch run: {from: start date, s/e: episode it starts at (optional), askedAt: last "still rewatching?" answer}.
    Episodes before the start episode aren't part of the run. */
-function rwEps(it){const a=airedEps(it),r=it.rewatch;if(!r||r.s==null)return a;const i=a.findIndex(x=>x.s===r.s&&x.e.n===r.e);return i>0?a.slice(i):a}
+function rwEps(it){const a=regEps(it),r=it.rewatch;if(!r||r.s==null)return a;const i=a.findIndex(x=>x.s===r.s&&x.e.n===r.e);return i>0?a.slice(i):a}
 function nextRewatch(it){const f=it.rewatch&&it.rewatch.from;if(!f)return null;return rwEps(it).find(x=>!rewatched(x.e,f))||null}
 function rewatchProgress(it){const f=it.rewatch&&it.rewatch.from;const a=rwEps(it);return{w:f?a.filter(x=>rewatched(x.e,f)).length:0,total:a.length}}
 /* Latest activity in the run: its start, the last "yes, still rewatching", or the last episode logged since it began. */
@@ -77,7 +79,7 @@ function rwLastActive(it){const r=it.rewatch;if(!r)return"";let m=r.from||"";if(
 const RW_STALE_DAYS=75;
 function rwStale(it){const d=rwLastActive(it);return!!d&&(Date.parse(today())-Date.parse(d))/864e5>=RW_STALE_DAYS}
 function stillAsk(id,it){return'<div class="choice still"><span>Still rewatching <b>'+esc(it.title)+'</b>?</span><button class="btn primary" type="button" data-a="rwStillYes" data-id="'+esc(id)+'">Yes</button><button class="btn ghost" type="button" data-a="rwStillEnd" data-id="'+esc(id)+'">End rewatch</button></div>'}
-function nextUp(it){if(it.rewatch&&it.rewatch.from)return nextRewatch(it);const a=airedEps(it);let last=-1;a.forEach((x,i)=>{if(isW(x.e))last=i});for(let i=last+1;i<a.length;i++)if(!isW(a[i].e))return a[i];return null}
+function nextUp(it){if(it.rewatch&&it.rewatch.from)return nextRewatch(it);const a=regEps(it);let last=-1;a.forEach((x,i)=>{if(isW(x.e))last=i});for(let i=last+1;i<a.length;i++)if(!isW(a[i].e))return a[i];return null}
 function nextAiring(it){const f=allEps(it).filter(x=>!aired(x.e)&&x.e.a).sort((a,b)=>a.e.a.localeCompare(b.e.a));return f[0]||null}
 function ended(it){return it.status==="Ended"||it.status==="Canceled"}
 function findEp(it,s,e){const se=(it.seasons||[]).find(x=>x.n===s);return se&&se.eps.find(x=>x.n===e)}
@@ -709,7 +711,7 @@ function wEditHtml(it,w){
 function nextO(){let max=0;for(const[,x]of S.items)if(x.kind==="movie")watchesOf(x).forEach(y=>{if(!y.d&&(y.o||0)>max)max=y.o});return max+1}
 function editWatch(fn){const id=S.openId;const it=clone(id);it.watches=watchesOf(it);const w=it.watches[S.wEdit];if(!w)return;fn(w,it);save(id,it)}
 /* Start-a-rewatch picker: choose the first episode; defaults to where an ended rewatch left off. */
-function rwStartPicker(it){const a=airedEps(it),rs=it.rewatchResume;let cur=rs?a.findIndex(x=>x.s===rs.s&&x.e.n===rs.e):0;if(cur<0)cur=0;
+function rwStartPicker(it){const a=regEps(it),rs=it.rewatchResume;let cur=rs?a.findIndex(x=>x.s===rs.s&&x.e.n===rs.e):0;if(cur<0)cur=0;
   return'<div class="choice rw-start"><label class="rw-from"><span>Start from</span><select id="rw-start" class="em-date">'+a.map((x,i)=>'<option value="'+i+'"'+(i===cur?" selected":"")+'>'+code(x.s,x.e.n)+' · '+esc(x.e.t||"Episode "+x.e.n)+'</option>').join("")+'</select></label>'+
     (rs&&cur>0?'<span class="rw-note">Picks up where your last rewatch stopped.</span>':"")+
     '<button class="btn primary" type="button" data-a="rwStartGo">Start rewatch</button><button class="btn ghost" type="button" data-a="startRewatch">Cancel</button></div>'}
@@ -1348,7 +1350,7 @@ const A={
     se.eps.filter(aired).forEach(e=>{if(isW(e))e.rw=(e.rw||[]).concat(Object.assign({},entry));else{e.w=entry.d;e.c=entry.c}});
     save(id,it);toast(sname(se.n)+" logged as rewatched")},
   startRewatch:()=>{S.rwStartAsk=!S.rwStartAsk;render()},
-  rwStartGo:()=>{const id=S.openId;const it=clone(id);const a=airedEps(it);const x=a[+((document.getElementById("rw-start")||{}).value||0)]||a[0];if(!x)return;
+  rwStartGo:()=>{const id=S.openId;const it=clone(id);const a=regEps(it);const x=a[+((document.getElementById("rw-start")||{}).value||0)]||a[0];if(!x)return;
     it.rewatch={from:today(),s:x.s,e:x.e.n};delete it.rewatchResume;it.shelf="watching";S.rwStartAsk=false;S.season=x.s;save(id,it);toast("Rewatch started at "+code(x.s,x.e.n)+". It's in Up next.")},
   stopRewatch:()=>endRewatch(S.openId),
   rwStillYes:d=>{const it=clone(d.id);if(!it.rewatch)return;it.rewatch.askedAt=today();save(d.id,it);toast("Got it. Keeping it in Up next.")},
