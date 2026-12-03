@@ -640,7 +640,7 @@ function tabbar(){
 /* ---------- sheets ---------- */
 function sheetShell(body,opts){
   opts=opts||{};
-  return'<div class="sheet'+(opts.enter?" enter":"")+'" role="dialog" aria-modal="true" aria-label="'+esc(opts.label||"")+'">'+
+  return'<div class="sheet-bd" data-a="close" aria-hidden="true"></div><div class="sheet'+(opts.enter?" enter":"")+(opts.wide?" sheet-wide":"")+'" role="dialog" aria-modal="true" aria-label="'+esc(opts.label||"")+'">'+
     (opts.wash?'<div class="wash" style="background:linear-gradient(180deg,'+opts.wash+' 0%,var(--bg) 100%)"></div>':"")+
     '<div class="sheet-bar"><button class="icon-btn" type="button" data-a="close" aria-label="Close">'+(opts.icon||ICON.down)+'</button>'+(opts.right||"")+'</div>'+
     '<div class="sheet-body" data-scroll="sheet"><div class="wrap">'+body+'</div></div></div>';
@@ -706,6 +706,7 @@ function showDetail(id,it,enter){
   const cs=seasons.find(s=>s.n===S.season);
   let b=matchBanner(it)+heroBlock(it,[it.year?'<span class="mono">'+esc(it.year)+'</span>':"",esc(it.by),esc(it.genre),it.status?esc(it.status):""].filter(Boolean).join(" · "))+extraFacts(it)+whereToWatch(id,it);
   b+='<p class="label">Shelf</p>'+chips(SHOW_SHELVES,it.shelf,null,"setShelf")+favButton(it)+scaleRow(it);
+  b='<div class="dt"><div class="dt-side">'+b+'</div><div class="dt-main">';
   b+='<div class="progress"><div class="top"><span><b>'+p.w+'</b> of '+p.total+' aired episodes</span><span class="mono">'+(p.total?Math.round(p.w/p.total*100):0)+'%</span></div><div class="bar"><span style="width:'+(p.total?p.w/p.total*100:0)+'%"></span></div></div>';
   if(it.rewatch){const rp=rewatchProgress(it);
     b+='<div class="card rewatch-card"><div class="rc-top"><span class="rw">Rewatching</span><span class="mono">'+rp.w+' of '+rp.total+' · since '+esc(fmtDate(it.rewatch.from))+'</span><button class="link" type="button" data-a="stopRewatch">Stop rewatch</button></div><div class="bar"><span style="width:'+(rp.total?rp.w/rp.total*100:0)+'%"></span></div></div>'}
@@ -723,8 +724,8 @@ function showDetail(id,it,enter){
         (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+(e.w?esc(fmtDate(e.w)):"Seen")+((e.rw&&e.rw.length)?" +"+e.rw.length:"")+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(cs.n,e):"")}).join("")+'</ul>';
   }else b+='<div class="card"><p style="margin:0;color:var(--muted)">No episodes listed yet.</p></div>';
   b+='<div class="tools">'+(!it.rewatch&&p.w>0?'<button class="btn ghost" type="button" data-a="startRewatch">Start a rewatch</button>':"")+'<button class="btn ghost" type="button" data-a="refreshShow" '+(S.refreshing?"disabled":"")+'>'+(S.refreshing?'<span class="spin"></span>Checking…':"Check for new episodes")+'</button><button class="btn ghost" type="button" data-a="openPicker">Change cover</button></div>';
-  b+=dangerZone(it);
-  return sheetShell(b,{enter,wash:washFor(it),label:it.title});
+  b+=dangerZone(it)+'</div></div>';
+  return sheetShell(b,{enter,wash:washFor(it),label:it.title,wide:true});
 }
 function matchBanner(it){
   return it.needsMatch?'<div class="card match-card"><p><b>Not matched to TMDB yet.</b> Find the right title to get its poster and details. Your viewings stay as they are.</p><button class="btn primary" type="button" data-a="openRelink">Find the right title</button></div>':"";
@@ -777,6 +778,7 @@ function movieDetail(id,it,enter){
   b+='<div class="quick">'+(has?'<button class="btn primary" type="button" data-a="movieQuick" data-v="again">'+ICON.rewatch.replace("<svg",'<svg width="16" height="16"')+'Watched again today</button>'
     :'<button class="btn primary" type="button" data-a="movieQuick" data-v="today">'+ICON.check.replace("<svg",'<svg width="16" height="16"')+'Watched today</button><button class="btn ghost" type="button" data-a="movieQuick" data-v="unknown">Seen it, date unknown</button>')+'</div>';
   b+='<p class="label">Shelf</p>'+chips(MOVIE_SHELVES,it.shelf,null,"setShelf")+favButton(it)+scaleRow(it);
+  b='<div class="dt"><div class="dt-side">'+b+'</div><div class="dt-main">';
   const ws=watchesOf(it).map((w,i)=>[w,i]).sort((a,b)=>(b[0].d||"0").localeCompare(a[0].d||"0")||(b[0].o||0)-(a[0].o||0));
   const cl=countLine(it);
   b+='<p class="label">Viewings'+(cl?' · <span style="text-transform:none;letter-spacing:0">'+esc(cl)+'</span>':"")+'</p>'+(ws.length?'<ul class="watches">'+ws.map(([w,i])=>'<li><span class="wd">'+
@@ -793,8 +795,8 @@ function movieDetail(id,it,enter){
     '<div class="seg sm" role="group" aria-label="How sure are you">'+CONF.map(([k,l])=>'<button type="button" data-a="logConf" data-v="'+k+'" aria-pressed="'+(S.logConf===k)+'">'+l+'</button>').join("")+'</div>'+
     '<button class="btn primary" type="button" data-a="logWatch">'+(has?"Add viewing":"Log watch")+'</button></div>';
   b+='<p class="label">Notes</p><textarea id="notes" data-c="notes" placeholder="What stayed with you?">'+esc(it.notes||"")+'</textarea>';
-  b+=dangerZone(it);
-  return sheetShell(b,{enter,wash:washFor(it),label:it.title});
+  b+=dangerZone(it)+'</div></div>';
+  return sheetShell(b,{enter,wash:washFor(it),label:it.title,wide:true});
 }
 function addSheet(enter){
   const A=S.add;
@@ -901,7 +903,7 @@ function render(){
   if(!S.loaded)main=loading();
   else if(!S.items.size)main=firstRun();
   else main=fixBanner()+(S.tab==="shows"?showsView():S.tab==="movies"?moviesView():S.tab==="theaters"?theatersView():diaryView());
-  app.innerHTML=topbar()+'<main class="wrap">'+main+'</main>'+tabbar();
+  app.innerHTML=topbar()+'<main class="wrap tab-'+S.tab+'">'+main+'</main>'+tabbar();
   if(libFocused){const i=document.getElementById("libq");if(i){i.focus();const v=i.value;i.setSelectionRange(v.length,v.length)}}
   let key="",html="";
   if(S.settings){key="settings";html=settingsSheet(S.lastSheet!==key)}
@@ -1408,6 +1410,14 @@ document.addEventListener("change",e=>{
   else if(c==="impFile"){const f=el.files&&el.files[0];if(!f)return;
     readImportFile(f).then(data=>{S.imp={phase:"ready",data,skipShows:!data.episodesIncluded};render()}).catch(err=>{S.imp={phase:"pick",err:err.message};render()})}
 });
+/* Mouse wheels only scroll up/down; turn that into sideways scrolling over the season and shelf strips when they overflow. */
+document.addEventListener("wheel",e=>{
+  if(e.ctrlKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
+  const el=e.target.closest&&e.target.closest(".seasons,.chips");if(!el||el.scrollWidth<=el.clientWidth+1)return;
+  const max=el.scrollWidth-el.clientWidth,d=e.deltaY*(e.deltaMode===1?32:1);
+  if((d<0&&el.scrollLeft<=0)||(d>0&&el.scrollLeft>=max-1))return;
+  e.preventDefault();el.scrollLeft+=d;
+},{passive:false});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&(S.add||S.openId||S.picker||S.settings))A.close()});
 
 render();initAuth();
