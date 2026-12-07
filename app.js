@@ -87,6 +87,8 @@ function clone(id){return JSON.parse(JSON.stringify(S.items.get(id)))}
 function list(kind){return[...S.items].filter(([,it])=>it&&it.kind===kind)}
 function lastWatch(it){if(it.kind==="movie")return watchesOf(it).map(w=>w.d).filter(Boolean).sort().pop()||"";let m="";(it.seasons||[]).forEach(s=>s.eps.forEach(e=>{if(e.w&&e.w>m)m=e.w;(e.rw||[]).forEach(r=>{if(r&&r.d&&r.d>m)m=r.d})}));return m}
 /* Episode rewatch label: always the most recent rewatch date (the line is cut off on phones). */
+/* Date on the right of an episode row: the most recent viewing (rewatch or first watch). */
+function epWhen(e){const d=[e.w].concat((e.rw||[]).map(r=>r&&r.d)).filter(Boolean).sort();const last=d.length?esc(fmtDate(d[d.length-1])):"Seen";return(e.rw&&e.rw.length)?'<span class="when-rw" aria-label="Rewatched">'+ICON.rewatch+'</span>'+last:last}
 function rwLine(rw){const d=rw.map(r=>r&&r.d).filter(Boolean).sort();const last=d.length?fmtDate(d[d.length-1]):"date unknown";return rw.length>1?"rewatched "+rw.length+"× · last "+last:"rewatched "+last}
 function norm(s){return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim()}
 function sqz(s){return norm(s).replace(/\s+/g,"")}
@@ -738,7 +740,7 @@ function showDetail(id,it,enter){
     b+='<ul class="eps">'+cs.eps.slice().sort((a,b)=>a.n-b.n).map(e=>{const wd=isW(e),fut=!aired(e);
       return'<li class="ep'+(wd?" w":"")+(fut?" future":"")+'"><button class="tick" type="button" data-a="toggleEp" data-s="'+cs.n+'" data-e="'+e.n+'" aria-pressed="'+wd+'" aria-label="'+(wd?"Unmark ":"Mark ")+code(cs.n,e.n)+'" '+(fut?"disabled":"")+'>'+ICON.check+'</button>'+
         '<button type="button" class="et" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" '+(fut?"disabled":"")+'><span class="code">E'+pad(e.n)+(e.a&&!fut?" · "+esc(fmtDate(e.a)):"")+'</span><span class="name">'+(e.fv?'<span class="ep-fv" aria-label="Favorite">'+ICON.heart+'</span>':e.lk?'<span class="ep-lk" aria-label="Liked">'+ICON.star+'</span>':"")+esc(e.t||"Episode "+e.n)+'</span>'+((e.rw&&e.rw.length)?'<span class="epx">'+rwLine(e.rw)+'</span>':"")+'</button>'+
-        (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+(e.w?esc(fmtDate(e.w)):"Seen")+((e.rw&&e.rw.length)?" +"+e.rw.length:"")+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(cs.n,e):"")}).join("")+'</ul>';
+        (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+epWhen(e)+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(cs.n,e):"")}).join("")+'</ul>';
   }else b+='<div class="card"><p style="margin:0;color:var(--muted)">No episodes listed yet.</p></div>';
   if(S.rwStartAsk&&!it.rewatch)b+=rwStartPicker(it);
   b+='<div class="tools">'+(!it.rewatch&&p.w>0?'<button class="btn ghost" type="button" data-a="startRewatch" aria-expanded="'+!!S.rwStartAsk+'">Start a rewatch</button>':"")+'<button class="btn ghost" type="button" data-a="refreshShow" '+(S.refreshing?"disabled":"")+'>'+(S.refreshing?'<span class="spin"></span>Checking…':"Check for new episodes")+'</button><button class="btn ghost" type="button" data-a="openPicker">Change cover</button></div>';

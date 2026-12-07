@@ -618,3 +618,6 @@ a.st-t{color:var(--accent);border-color:#CBD3FB}
 .rw-note{flex:1 1 100%;font-size:12px}
 .choice.still{background:var(--accent-soft);border-color:#CBD3FB}
 .choice.still>span{flex:1 1 100%}
+
+.ep .when .when-rw{display:inline-flex;vertical-align:-2px;margin-right:4px}
+.ep .when .when-rw svg{width:12px;height:12px}
