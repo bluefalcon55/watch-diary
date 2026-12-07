@@ -328,7 +328,7 @@ function undoEpisode(id,s,e,kind,date){
   else if(ep.rw){const i=ep.rw.map(r=>r.d).lastIndexOf(date);if(i>=0)ep.rw.splice(i,1);if(!ep.rw.length)delete ep.rw}
   save(id,it);
 }
-function epFromMenu(){const[s,e]=(S.epMenu||"").split("x").map(Number);return{s,e}}
+function epFromMenu(k){const[s,e]=(k||S.epMenu||"").split("x").map(Number);return{s,e}}
 function toggleEp(id,s,e){
   const it=S.items.get(id);const ep=findEp(it,s,e);if(!ep)return;
   if(isW(ep)){S.epMenu=S.epMenu===s+"x"+e?null:s+"x"+e;render();return}
@@ -672,8 +672,8 @@ function dangerZone(it){
   if(S.confirm==="delete")return'<div class="danger-zone"><p>Delete <b>'+esc(it.title)+'</b> and everything you\'ve logged for it?</p><button class="btn danger" type="button" data-a="doDelete">Delete</button><button class="btn ghost" type="button" data-a="cancelConfirm">Keep it</button></div>';
   return'<div class="danger-zone">'+(it.needsMatch?"":'<button class="link" type="button" data-a="openRelink">Wrong title? Fix the match</button>')+'<button class="link" style="color:var(--s-stopped)" type="button" data-a="askDelete">Delete from diary</button></div>';
 }
-/* Episode menu. Date fields never act on their own: the iPhone date picker sets a value
-   the moment it opens, so a date is only used when a Save / Add button is pressed. */
+/* Episode menu. Date fields never act on their own (the iPhone date picker sets a value
+   the moment it opens); a date is used when Save / Add is pressed, or on Done / Close with Undo. */
 function epMenuHtml(sn,e){
   const x=ICON.x.replace("<svg",'<svg width="14" height="14"');
   let h='<li class="ep-menu">';
@@ -1328,7 +1328,16 @@ const A={
     const dt=today();const kind=watchEpisode(id,n.s,n.e.n,dt);
     toast((kind==="re"?"Rewatched ":"Watched ")+code(n.s,n.e.n),{label:"Undo",fn:()=>undoEpisode(id,n.s,n.e.n,kind,dt)})},
   epMenu:d=>{const k=d.s+"x"+d.e;S.epMenu=S.epMenu===k?null:k;render()},
-  epMenuClose:()=>{S.epMenu=null;render()},
+  /* Done/Close also saves a date typed in the menu but not yet added, with Undo in case
+     the iPhone picker filled one in by accident. */
+  epMenuClose:()=>{const id=S.openId;const m=S.epMenu;S.epMenu=null;if(!id||!m){render();return}
+    const{s,e}=epFromMenu(m);const it=S.items.get(id);const ep=it&&findEp(it,s,e);
+    const val=k=>(document.getElementById(k)||{}).value||"";const first=val("em-first"),rw=val("em-rw"),wt=val("em-watch");
+    const v=ep&&isW(ep)?(rw||(first&&first!==(ep.w||"")?first:"")):wt;
+    if(!ep||!v){render();return}if(v>today()){render();toast("That date is in the future.");return}
+    const before=clone(id);
+    if(isW(ep)&&!rw){setEps(id,[[s,e]],v);toast("Date saved",{label:"Undo",fn:()=>save(id,before)});return}
+    watchEpisode(id,s,e,v);toast((isW(ep)?"Rewatch added for ":"Watched ")+fmtDate(v),{label:"Undo",fn:()=>save(id,before)})},
   epUnknown:()=>{const{s,e}=epFromMenu();setEps(S.openId,[[s,e]],"")},
   epUnwatch:()=>{const id=S.openId;const{s,e}=epFromMenu();const it=clone(id);const ep=findEp(it,s,e);if(!ep)return;const prev=JSON.parse(JSON.stringify(ep));
     ep.w=null;delete ep.c;delete ep.rw;autoShelf(it,true);S.epMenu=null;save(id,it);
@@ -1382,7 +1391,14 @@ const A={
     else{const v=(document.getElementById("watch-date")||{}).value||today();if(v>today()){toast("That date is in the future.");return}it.watches.push(Object.assign({d:v,c:S.logConf},S.logTh?{th:true}:{}))}
     it.shelf="watched";save(S.openId,it);toast(S.logNoDate?"Added to Undated":"Watch logged");S.logNoDate=false;S.logTh=false;S.logConf="confirmed";render()},
   wEdit:d=>{S.wEdit=S.wEdit===+d.v?null:+d.v;render()},
-  wEditClose:()=>{S.wEdit=null;render()},
+  wEditClose:()=>{const id=S.openId;const it=id&&S.items.get(id);const w=it&&watchesOf(it)[S.wEdit];
+    const val=k=>(document.getElementById(k)||{}).value||"";const d=val("we-d");let lo=val("we-lo"),hi=val("we-hi");
+    if(!w){S.wEdit=null;render();return}
+    const before=clone(id);
+    if(d&&d!==(w.d||"")){if(d>today()){toast("That date is in the future.");return}editWatch(x=>{x.d=d;delete x.lo;delete x.hi;delete x.od});S.wEdit=null;render();toast("Date saved",{label:"Undo",fn:()=>save(id,before)});return}
+    if(!d&&(lo||hi)&&(lo!==(w.lo||"")||hi!==(w.hi||""))){if(lo&&hi&&lo>hi){const t=lo;lo=hi;hi=t}
+      editWatch(x=>{x.d="";x.lo=lo;x.hi=hi;if(!x.c||x.c==="confirmed")x.c="probable";if(!x.o)x.o=nextO()});S.wEdit=null;render();toast("Range saved",{label:"Undo",fn:()=>save(id,before)});return}
+    S.wEdit=null;render()},
   weSaveDate:()=>{const v=(document.getElementById("we-d")||{}).value||"";if(!v){toast("Pick a date first.");return}if(v>today()){toast("That date is in the future.");return}
     editWatch(w=>{w.d=v;delete w.lo;delete w.hi;delete w.od});toast("Date saved")},
   weSaveWin:()=>{let lo=(document.getElementById("we-lo")||{}).value||"",hi=(document.getElementById("we-hi")||{}).value||"";if(!lo&&!hi){toast("Pick at least one date.");return}
