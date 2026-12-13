@@ -261,15 +261,34 @@ async function removeItem(id){
   const{error}=await sb.from("items").delete().eq("id",id);
   if(error)toast("That delete didn't sync. Try again when you're online.");
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.user&&!pending.size)loadAll()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.user&&!S.stalled&&!pending.size)loadAll()});
 
 /* ---------- auth ---------- */
 async function initAuth(){
   if(!sb){S.authReady=true;S.authErr="Couldn't load the sign-in service. Check your connection and reload.";render();return}
-  const{data}=await sb.auth.getSession();
-  setUser(data&&data.session?data.session.user:null);
+  /* If the sign-in server doesn't answer in 8s, don't spin forever:
+     open the diary saved on this device and keep waiting in the background. */
+  const sess=sb.auth.getSession();
+  const timer=setTimeout(()=>{
+    if(S.authReady)return;
+    const u=storedUser();
+    if(u){S.stalled=true;S.offline=true;S.user=u;S.authReady=true;S.items=new Map();S.loaded=false;readCache();S.loaded=true;render()}
+    else{S.authReady=true;S.authErr="Can't reach the sign-in server right now. Try again in a minute.";render()}
+  },8000);
+  let data=null;
+  try{({data}=await sess)}catch(e){console.error(e)}
+  clearTimeout(timer);
+  const u=data&&data.session?data.session.user:null;
+  if(S.stalled&&u&&S.user&&u.id===S.user.id){S.stalled=false;S.offline=false;render();loadAll()}
+  else if(S.stalled&&!u){S.stalled=false;S.authErr="Can't reach the sign-in server right now. Try again in a minute.";setUser(null)}
+  else{S.stalled=false;setUser(u)}
   sb.auth.onAuthStateChange((ev,session)=>{const u=session?session.user:null;if((u&&u.id)!==(S.user&&S.user.id))setUser(u)});
 }
+function storedUser(){
+  try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^sb-.*-auth-token$/.test(k)){const v=JSON.parse(localStorage.getItem(k)||"null");const u=v&&(v.user||(v.currentSession&&v.currentSession.user));if(u&&u.id)return u}}}catch(e){}
+  return null;
+}
+function stalledBanner(){return S.stalled?'<div class="fix-banner"><div><b>Can\'t reach the server.</b> Showing the diary saved on this device. <button class="link" type="button" data-a="reload">Retry</button></div></div>':""}
 function setUser(u){
   S.user=u;S.scr=null;S.authReady=true;S.items=new Map();S.loaded=false;
   if(u){readCache();try{render()}catch(e){console.error(e)}loadAll()}else render();
@@ -921,8 +940,8 @@ function render(){
   }
   let main;
   if(!S.loaded)main=loading();
-  else if(!S.items.size)main=firstRun();
-  else main=fixBanner()+(S.tab==="shows"?showsView():S.tab==="movies"?moviesView():S.tab==="theaters"?theatersView():diaryView());
+  else if(!S.items.size)main=S.stalled?stalledBanner()+loading():firstRun();
+  else main=stalledBanner()+fixBanner()+(S.tab==="shows"?showsView():S.tab==="movies"?moviesView():S.tab==="theaters"?theatersView():diaryView());
   app.innerHTML=topbar()+'<main class="wrap tab-'+S.tab+'">'+main+'</main>'+tabbar();
   if(libFocused){const i=document.getElementById("libq");if(i){i.focus();const v=i.value;i.setSelectionRange(v.length,v.length)}}
   let key="",html="";
@@ -1423,6 +1442,7 @@ const A={
   cancelConfirm:()=>{S.confirm=null;render()},
   doDelete:()=>{const id=S.openId;const t=(S.items.get(id)||{}).title;S.openId=null;S.confirm=null;removeItem(id);toast("Deleted "+t)},
   scrReload:()=>{S.scr=null;render()},
+  reload:()=>location.reload(),
   toastAct:()=>{const a=toastAction;document.getElementById("toast").innerHTML="";toastAction=null;if(a)a.fn()}
 };
 document.addEventListener("click",e=>{
