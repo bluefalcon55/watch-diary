@@ -7,7 +7,11 @@ const CFG={
   sbKey:"sb_publishable_dzId3QzkMOJUqs8z5Yq_EA_hUNNDD08",
   tmdb:"eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTI3MjI5ZTc1Y2YzOWVmYjExMGQ5ZDM4YWFkYjcxNCIsIm5iZiI6MTc5MjM3NDE1My4yNjcsInN1YiI6IjZhZDU3NTg5ZGRhMGJlMzkyNDBkOWQ3OCIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.6OwQyGISN2ZQkzbxepjRrzqTRiBzswfJHkJ8u4v_Oy0"
 };
-const sb=window.supabase&&window.supabase.createClient(CFG.sbUrl,CFG.sbKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+/* Supabase sometimes answers with odd server errors (like 526) while its sign-in service wakes up.
+   The sign-in library only treats 502/503/504 as temporary and signs you out on anything else,
+   so report every 5xx as 503: it then keeps your session and retries. */
+function sbFetch(url,opts){return fetch(url,opts).then(r=>r.status>=500&&r.status!==503&&!/^50[24]$/.test(r.status)?new Response(null,{status:503,statusText:"Service Unavailable"}):r)}
+const sb=window.supabase&&window.supabase.createClient(CFG.sbUrl,CFG.sbKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},global:{fetch:sbFetch}});
 
 const SHOW_SHELVES=[["watching","Watching"],["notstarted","Not started"],["paused","Paused"],["stopped","Stopped"],["completed","Completed"]];
 const MOVIE_SHELVES=[["watched","Watched"],["watchlist","Watchlist"]];
@@ -275,14 +279,26 @@ async function initAuth(){
     if(u){S.stalled=true;S.offline=true;S.user=u;S.authReady=true;S.items=new Map();S.loaded=false;readCache();S.loaded=true;render()}
     else{S.authReady=true;S.authErr="Can't reach the sign-in server right now. Try again in a minute.";render()}
   },8000);
-  let data=null;
-  try{({data}=await sess)}catch(e){console.error(e)}
+  let data=null,err=null;
+  try{({data,error:err}=await sess)}catch(e){err=e;console.error(e)}
   clearTimeout(timer);
   const u=data&&data.session?data.session.user:null;
+  /* Server trouble with a saved session: keep showing the saved diary and try again shortly. */
+  if(!u&&err&&storedUser()){
+    if(!S.stalled){const su=storedUser();S.stalled=true;S.offline=true;S.user=su;S.authReady=true;S.items=new Map();S.loaded=false;readCache();S.loaded=true;render()}
+    setTimeout(retryAuth,20000);return;
+  }
   if(S.stalled&&u&&S.user&&u.id===S.user.id){S.stalled=false;S.offline=false;render();loadAll()}
   else if(S.stalled&&!u){S.stalled=false;S.authErr="Can't reach the sign-in server right now. Try again in a minute.";setUser(null)}
   else{S.stalled=false;setUser(u)}
   sb.auth.onAuthStateChange((ev,session)=>{const u=session?session.user:null;if((u&&u.id)!==(S.user&&S.user.id))setUser(u)});
+}
+async function retryAuth(){
+  if(!S.stalled)return;
+  let r=null;try{r=await sb.auth.getSession()}catch(e){}
+  const u=r&&r.data&&r.data.session?r.data.session.user:null;
+  if(u&&S.user&&u.id===S.user.id){S.stalled=false;S.offline=false;render();loadAll();for(const id of [...pending.keys()])flush(id)}
+  else setTimeout(retryAuth,20000);
 }
 function storedUser(){
   try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^sb-.*-auth-token$/.test(k)){const v=JSON.parse(localStorage.getItem(k)||"null");const u=v&&(v.user||(v.currentSession&&v.currentSession.user));if(u&&u.id)return u}}}catch(e){}

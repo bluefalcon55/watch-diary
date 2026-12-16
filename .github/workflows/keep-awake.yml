@@ -1,12 +1,14 @@
 # Keeps the free Supabase project from pausing (it pauses after ~7 quiet days).
-# Every 3 days GitHub runs this: one tiny read request to the database.
+# Every 4 hours GitHub runs this: one tiny read request to the database, plus a
+# check-in with the sign-in service so it doesn't go cold (a cold start there
+# has been signing the app out).
 # The URL and publishable key are the same public values the app itself uses;
 # row-level security means this request can't see anyone's data.
 name: Keep database awake
 
 on:
   schedule:
-    - cron: "17 14 */3 * *"   # every 3 days, ~9-10am New York time
+    - cron: "17 */4 * * *"    # every 4 hours
   workflow_dispatch: {}        # lets it be run by hand from the Actions tab
 
 permissions:
@@ -23,6 +25,10 @@ jobs:
             -H "apikey: sb_publishable_dzId3QzkMOJUqs8z5Yq_EA_hUNNDD08" \
             -H "Authorization: Bearer sb_publishable_dzId3QzkMOJUqs8z5Yq_EA_hUNNDD08" \
             -o /dev/null -w "Database answered: HTTP %{http_code}\n"
+          curl -sS --retry 3 --retry-delay 20 \
+            "https://oxubmwphdvrlczsjuksx.supabase.co/auth/v1/health" \
+            -H "apikey: sb_publishable_dzId3QzkMOJUqs8z5Yq_EA_hUNNDD08" \
+            -o /dev/null -w "Sign-in service answered: HTTP %{http_code}\n"
 
       # GitHub switches off scheduled jobs in a repository with no changes for 60 days.
       # If nothing has changed in 50 days, record an empty "still here" update.
