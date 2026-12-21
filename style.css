@@ -211,6 +211,9 @@ textarea{width:100%;box-sizing:border-box;min-height:96px;border:1px solid var(-
 .watches li{gap:8px}
 .watches .wd{flex:1;min-width:0}
 .conf-btn{padding:4px}
+.watches li button{flex:none}
+.watches li .conf-btn{width:auto;border-radius:8px;padding:0 2px}
+.watches li .wx{color:var(--muted)}
 .logbox{display:flex;flex-direction:column;align-items:flex-start;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;margin:6px 0 22px}
 .logbox input{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font:500 14px var(--f-mono);min-width:0;max-width:100%}
 .logbox .seg{margin:0;flex-wrap:wrap}
