@@ -624,3 +624,11 @@ a.st-t{color:var(--accent);border-color:#CBD3FB}
 
 .ep .when .when-rw{display:inline-flex;vertical-align:-2px;margin-right:4px}
 .ep .when .when-rw svg{width:12px;height:12px}
+
+/* episode descriptions */
+.ep-desc{margin:0;font-size:14px;line-height:1.45;color:var(--ink);max-width:60ch}
+.ep-desc.dim{color:var(--muted);font-size:13px}
+.nextup{flex-wrap:wrap}
+.nextup>div{flex:1;min-width:0}
+.nextup .ep-desc{flex-basis:100%}
+.nextup .ep{display:block;padding:0;border:0;margin-top:3px}

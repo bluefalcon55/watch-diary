@@ -166,6 +166,25 @@ async function fetchShowSeasons(tmdbId,seasonsMeta){
     return{n,eps:eps.map(e=>Object.assign(e,{w:null}))};
   });
 }
+/* Episode descriptions are looked up from TMDB a season at a time when a show is open, and
+   never saved to the diary. undefined = not asked yet, null = loading, "err" = failed. */
+const epInfo=new Map();
+function epDesc(it,sn,e){
+  if(!it.tmdb)return"";
+  const key=it.tmdb+"/"+sn;
+  if(!epInfo.has(key)){
+    epInfo.set(key,null);
+    tmdb("/tv/"+it.tmdb+"/season/"+sn).then(d=>{const m={};(d.episodes||[]).forEach(x=>{m[x.episode_number]={t:x.name||"",o:(x.overview||"").trim()}});epInfo.set(key,m)})
+      .catch(x=>epInfo.set(key,x instanceof NotFound?{}:"err")).then(()=>{if(S.openId&&(S.items.get(S.openId)||{}).tmdb===it.tmdb)render()});
+  }
+  const v=epInfo.get(key);
+  if(v===null)return'<p class="ep-desc dim">Loading description…</p>';
+  if(v==="err")return'<p class="ep-desc dim">Couldn\'t load the description. Reopen the show to try again.</p>';
+  const x=v[e.n];
+  /* Specials can be numbered differently here than on TMDB, so only trust a matching title. */
+  const ok=x&&x.o&&(sn!==0||x.t.trim().toLowerCase()===(e.t||"").trim().toLowerCase());
+  return ok?'<p class="ep-desc">'+esc(x.o)+'</p>':'<p class="ep-desc dim">No description available for this episode.</p>';
+}
 async function buildFromTmdb(kind,id){
   if(kind==="movie"){
     const d=await tmdb("/movie/"+id,{append_to_response:"credits"});
@@ -709,9 +728,9 @@ function dangerZone(it){
 }
 /* Episode menu. Date fields never act on their own (the iPhone date picker sets a value
    the moment it opens); a date is used when Save / Add is pressed, or on Done / Close with Undo. */
-function epMenuHtml(sn,e){
+function epMenuHtml(it,sn,e){
   const x=ICON.x.replace("<svg",'<svg width="14" height="14"');
-  let h='<li class="ep-menu">';
+  let h='<li class="ep-menu">'+epDesc(it,sn,e);
   if(isW(e)){
     h+='<div class="em-row"><span class="em-k">First watch</span>'+
       '<input id="em-first" class="em-date" type="date" value="'+esc(e.w||"")+'" max="'+today()+'" aria-label="First watch date">'+
@@ -764,7 +783,7 @@ function showDetail(id,it,enter){
   if(it.rewatch){const rp=rewatchProgress(it);
     b+='<div class="card rewatch-card"><div class="rc-top"><span class="rw">Rewatching</span><span class="mono">'+rp.w+' of '+rp.total+' · since '+esc(fmtDate(it.rewatch.from))+'</span><button class="link" type="button" data-a="stopRewatch">End rewatch</button></div><div class="bar"><span style="width:'+(rp.total?rp.w/rp.total*100:0)+'%"></span></div></div>';
     if(rwStale(it))b+=stillAsk(id,it)}
-  if(n)b+='<div class="card nextup"><div><p class="label" style="margin-bottom:4px">'+(it.rewatch?"Next to rewatch":"Next up")+'</p><div class="code">'+code(n.s,n.e.n)+'</div><div class="ep">'+esc(n.e.t||"Episode "+n.e.n)+'</div></div><button class="btn primary" type="button" data-a="watchNext" data-id="'+esc(id)+'">Watched</button></div>';
+  if(n)b+='<div class="card nextup"><div><p class="label" style="margin-bottom:4px">'+(it.rewatch?"Next to rewatch":"Next up")+'</p><div class="code">'+code(n.s,n.e.n)+'</div><div class="ep">'+esc(n.e.t||"Episode "+n.e.n)+'</div></div><button class="btn primary" type="button" data-a="watchNext" data-id="'+esc(id)+'">Watched</button>'+epDesc(it,n.s,n.e)+'</div>';
   else if(p.total)b+='<div class="card nextup"><div><p class="label" style="margin-bottom:4px">All caught up</p><div class="ep">'+(na?"Next episode airs "+esc(fmtDate(na.e.a)):ended(it)?"You've seen every episode.":"No new episodes announced yet.")+'</div></div></div>';
   if(seasons.length)b+='<div class="seasons" data-scroll="seasons">'+seasons.map(s=>{const ae=s.eps.filter(aired);const w=ae.filter(isW).length;return'<button class="spill'+(ae.length&&w===ae.length?" done":"")+'" type="button" data-a="season" data-v="'+s.n+'" aria-pressed="'+(s.n===S.season)+'"><b>'+sname(s.n)+'</b><span>'+w+'/'+ae.length+(ae.length<s.eps.length?" +"+(s.eps.length-ae.length):"")+'</span></button>'}).join("")+'</div>';
   if(cs){
@@ -775,7 +794,7 @@ function showDetail(id,it,enter){
     b+='<ul class="eps">'+cs.eps.slice().sort((a,b)=>a.n-b.n).map(e=>{const wd=isW(e),fut=!aired(e);
       return'<li class="ep'+(wd?" w":"")+(fut?" future":"")+'"><button class="tick" type="button" data-a="toggleEp" data-s="'+cs.n+'" data-e="'+e.n+'" aria-pressed="'+wd+'" aria-label="'+(wd?"Unmark ":"Mark ")+code(cs.n,e.n)+'" '+(fut?"disabled":"")+'>'+ICON.check+'</button>'+
         '<button type="button" class="et" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" '+(fut?"disabled":"")+'><span class="code">E'+pad(e.n)+(e.a&&!fut?" · "+esc(fmtDate(e.a)):"")+'</span><span class="name">'+(e.fv?'<span class="ep-fv" aria-label="Favorite">'+ICON.heart+'</span>':e.lk?'<span class="ep-lk" aria-label="Liked">'+ICON.star+'</span>':"")+esc(e.t||"Episode "+e.n)+'</span>'+((e.rw&&e.rw.length)?'<span class="epx">'+rwLine(e.rw)+'</span>':"")+'</button>'+
-        (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+epWhen(e)+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(cs.n,e):"")}).join("")+'</ul>';
+        (fut?'<span class="airs">Airs '+esc(fmtDate(e.a))+'</span>':wd?'<button type="button" class="when" data-a="epMenu" data-s="'+cs.n+'" data-e="'+e.n+'" aria-label="Edit viewings of '+code(cs.n,e.n)+'">'+epWhen(e)+'</button>':"<span></span>")+'</li>'+(S.epMenu===cs.n+"x"+e.n?epMenuHtml(it,cs.n,e):"")}).join("")+'</ul>';
   }else b+='<div class="card"><p style="margin:0;color:var(--muted)">No episodes listed yet.</p></div>';
   if(S.rwStartAsk&&!it.rewatch)b+=rwStartPicker(it);
   b+='<div class="tools">'+(!it.rewatch&&p.w>0?'<button class="btn ghost" type="button" data-a="startRewatch" aria-expanded="'+!!S.rwStartAsk+'">Start a rewatch</button>':"")+'<button class="btn ghost" type="button" data-a="refreshShow" '+(S.refreshing?"disabled":"")+'>'+(S.refreshing?'<span class="spin"></span>Checking…':"Check for new episodes")+'</button><button class="btn ghost" type="button" data-a="openPicker">Change cover</button></div>';
@@ -1333,7 +1352,7 @@ async function relinkTo(oldId,kind,tmdbId){
 }
 
 /* ---------- actions ---------- */
-function openItem(id){S.rwStartAsk=false;S.wEdit=null;S.logTh=false;S.epMenu=null;S.rwSeasonAsk=null;S.openId=id;S.season=null;S.confirm=null;S.markAsk=null;S.logNoDate=false;S.logConf="confirmed";render();
+function openItem(id){epInfo.forEach((v,k)=>{if(v==="err")epInfo.delete(k)});S.rwStartAsk=false;S.wEdit=null;S.logTh=false;S.epMenu=null;S.rwSeasonAsk=null;S.openId=id;S.season=null;S.confirm=null;S.markAsk=null;S.logNoDate=false;S.logConf="confirmed";render();
   loadProviders(id);
   const it=S.items.get(id);if(it&&it.kind==="show"&&!ended(it)&&(!it.refreshedAt||Date.now()-it.refreshedAt>2*864e5))refreshShow(id,true)}
 const A={
